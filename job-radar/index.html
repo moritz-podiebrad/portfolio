@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>job-radar | Moritz Podiebrad</title>
+<meta name="description" content="Case study: a local data pipeline that collects job ads, models them with dbt and DuckDB, and ranks them against a personal profile.">
+<meta property="og:title" content="job-radar: a job ad pipeline with dbt, DuckDB and Dagster">
+<meta property="og:description" content="Case study: incremental ingestion, tested dbt models and full-text retrieval. Work in progress.">
+<meta property="og:image" content="https://moritz-podiebrad.github.io/portfolio/assets/img/job-radar-teaser.png">
+<meta property="og:url" content="https://moritz-podiebrad.github.io/portfolio/job-radar/">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero">
+  <nav>
+    <a href="../">Moritz Podiebrad</a>
+    <a href="https://github.com/moritz-podiebrad/job-radar">Code on GitHub</a>
+  </nav>
+
+  <div class="intro">
+    <h1>job-radar ranks 2,810 job ads against one personal profile</h1>
+    <div>
+      <p>A data pipeline that runs on my own PC. Dagster orchestrates it, dbt turns raw API responses into a tested corpus in DuckDB, and full-text retrieval picks the ads worth reading.</p>
+      <p class="status"><span class="tag">Work in progress</span> Ingestion, dbt models and keyword ranking run. Semantic ranking and the daily schedule are next.</p>
+    </div>
+  </div>
+
+  <figure class="arch" aria-label="Architecture: job ads flow from the API through Bronze, Silver and Gold tables into an email digest. Dashed boxes are not built yet.">
+    <div class="flow">
+      <section>
+        <h2>Source</h2>
+        <div class="node plain"><b>BA job search API</b><span>Germany’s federal employment agency</span></div>
+        <div class="node wip"><b>Adzuna API</b><span>Planned, only if coverage falls short</span></div>
+      </section>
+      <section>
+        <h2>Bronze <small>Python</small></h2>
+        <div class="node bronze"><b>raw_ba_jobs</b><span>2,836 ad versions, JSON unchanged</span></div>
+        <div class="node bronze"><b>raw_ba_sightings</b><span>Which run saw which ad</span></div>
+      </section>
+      <section>
+        <h2>Silver <small>dbt</small></h2>
+        <div class="node silver"><b>stg_ba_jobs</b><span>Latest version, typed columns</span></div>
+        <div class="node silver"><b>stg_ba_sightings</b><span>One row per ad and run</span></div>
+        <div class="node silver"><b>int_job_lifecycle</b><span>First seen, last seen, active</span></div>
+      </section>
+      <section>
+        <h2>Gold <small>dbt, Python</small></h2>
+        <div class="node gold"><b>mart_job_corpus</b><span>2,810 active ads with search text</span></div>
+        <div class="node gold"><b>job_matches</b><span>One ranking per profile area</span></div>
+        <div class="node wip"><b>job_embeddings</b><span>Planned: semantic search</span></div>
+      </section>
+      <section>
+        <h2>Output</h2>
+        <div class="node plain"><b>Email digest</b><span>Best ads per area, as HTML</span></div>
+        <div class="node wip"><b>Daily schedule</b><span>In progress</span></div>
+      </section>
+    </div>
+    <figcaption>Solid boxes are built, dashed boxes are not. Dagster runs everything up to the ranking and shows the dbt tests as asset checks. All tables live in one local DuckDB file.</figcaption>
+  </figure>
+</header>
+
+<main>
+
+<section class="band" id="dbt">
+  <div class="head">
+    <h2>dbt turns raw JSON into a tested corpus</h2>
+    <p>Bronze keeps every version of an ad exactly as the API sent it. Four dbt models do the rest, so any rule can change later without calling the API again.</p>
+  </div>
+
+  <figure>
+    <div class="scroll" tabindex="0" role="group" aria-label="dbt lineage diagram, scrolls sideways on small screens">
+    <svg viewBox="0 0 1200 250" role="img" aria-label="dbt lineage. raw_ba_jobs feeds stg_ba_jobs, raw_ba_sightings feeds stg_ba_sightings. Both staging models feed int_job_lifecycle, which feeds mart_job_corpus, which feeds job_matches.">
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker>
+      </defs>
+      <g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#a)">
+        <path d="M194 52H246"/>
+        <path d="M194 198H246"/>
+        <path d="M440 52C470 52 466 112 496 112"/>
+        <path d="M440 198C470 198 466 138 496 138"/>
+        <path d="M690 125H746"/>
+        <path d="M940 125H1002"/>
+      </g>
+      <g class="box">
+        <rect class="bronze" x="2" y="18" width="192" height="68" rx="6"/>
+        <rect class="bronze" x="2" y="164" width="192" height="68" rx="6"/>
+        <rect class="silver" x="248" y="18" width="192" height="68" rx="6"/>
+        <rect class="silver" x="248" y="164" width="192" height="68" rx="6"/>
+        <rect class="silver" x="498" y="91" width="192" height="68" rx="6"/>
+        <rect class="gold" x="748" y="91" width="192" height="68" rx="6"/>
+        <rect class="gold" x="1004" y="91" width="192" height="68" rx="6"/>
+      </g>
+      <g class="t">
+        <text x="16" y="47">raw_ba_jobs</text><text class="s" x="16" y="70">Source, Python</text>
+        <text x="16" y="193">raw_ba_sightings</text><text class="s" x="16" y="216">Source, Python</text>
+        <text x="262" y="47">stg_ba_jobs</text><text class="s" x="262" y="70">View, 7 tests</text>
+        <text x="262" y="193">stg_ba_sightings</text><text class="s" x="262" y="216">View</text>
+        <text x="512" y="120">int_job_lifecycle</text><text class="s" x="512" y="143">View, 1 test</text>
+        <text x="762" y="120">mart_job_corpus</text><text class="s" x="762" y="143">Table, 1 test</text>
+        <text x="1018" y="120">job_matches</text><text class="s" x="1018" y="143">Table, Python</text>
+      </g>
+    </svg>
+    </div>
+    <figcaption>Lineage of the four dbt models between the Python ingestion and the Python ranking.</figcaption>
+  </figure>
+
+  <div class="cols">
+    <div>
+      <h3>One row per ad, always the latest</h3>
+      <pre><code>-- stg_ba_jobs.sql
+qualify row_number() over (
+  partition by source_id
+  order by changed_at desc
+) = 1</code></pre>
+      <p>Changed ads add a row in Bronze. Staging keeps only the newest one, so everything downstream can rely on a unique key.</p>
+    </div>
+    <div>
+      <h3>Offline ads leave the corpus</h3>
+      <pre><code>-- int_job_lifecycle.sql
+coalesce(
+  seen_per_ad.last_seen =
+    (select max(seen_at) from sightings),
+  false
+) as is_active</code></pre>
+      <p>The API never says that an ad is gone. The pipeline logs every sighting instead: an ad the latest run did not find is inactive. That removed 17 ads so far.</p>
+    </div>
+    <div>
+      <h3>Tests that know what matters</h3>
+      <p class="big">9 tests in 2.6 s</p>
+      <p>Seven pass and two warn: three ads have no title and two name no company. A duplicate key stops every model downstream, while a missing title only warns, because one sloppy ad should not block 2,809 others.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band tint" id="ingestion">
+  <div class="split">
+    <div>
+      <h2>Only new and changed ads cost a request</h2>
+      <p>The search API returns short hits, and each full ad needs its own request. The pipeline compares ID and change date with what it already stores and fetches only the difference.</p>
+      <p>It pauses for one second before every request to go easy on a public service. In the last run that added up to about 8 minutes of pauses for ad details instead of 47.</p>
+    </div>
+    <figure>
+      <h3 id="ct">Ads found per nationwide run</h3>
+      <p class="legend"><span><i class="k1"></i>Details fetched</span><span><i class="k2"></i>Already stored</span></p>
+      <div class="bars" id="bars" role="group" aria-labelledby="ct"></div>
+      <figcaption>The search grew from 9 to 32 keywords between these runs, which brought in many new ads. A normal day should need fewer requests.</figcaption>
+      <details>
+        <summary>Show all runs as a table</summary>
+        <div class="scroll"><table>
+          <thead><tr><th>Run (Dec 2026)</th><th>Found</th><th>Fetched</th><th>Stored</th><th>Failed</th></tr></thead>
+          <tbody id="runs"></tbody>
+        </table></div>
+        <p class="note">The first three runs searched one region only. The very first run is missing: it stored 67 ads before the pipeline logged sightings. The six ads with failed requests were logged and skipped. No later search returned them, so they had probably just gone offline.</p>
+      </details>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="retrieval">
+  <div class="head">
+    <h2>Retrieval is the R in RAG, and half of it runs</h2>
+    <p>Each profile area, such as “technical” or “lab informatics”, becomes its own query over the full ad texts. Keyword ranking works today. Embeddings and rank fusion will complete the hybrid search. No language model writes answers yet.</p>
+  </div>
+
+  <figure>
+    <div class="scroll" tabindex="0" role="group" aria-label="Retrieval diagram, scrolls sideways on small screens">
+    <svg viewBox="0 0 1200 300" role="img" aria-label="Retrieval flow. Today: profile keywords go to BM25 ranking, then hard filters, then the top ads. Planned: an embedding ranking runs in parallel and rank fusion merges both lists before the filters.">
+      <defs>
+        <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker>
+      </defs>
+      <g fill="none" stroke="currentColor" stroke-width="2" marker-end="url(#b)">
+        <path d="M194 135C224 135 224 74 256 74"/>
+        <path d="M470 60C620 60 720 60 770 60 806 60 806 122 836 122"/>
+        <path d="M1000 135H1040"/>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#b)">
+        <path d="M194 155C224 155 224 230 256 230"/>
+        <path d="M470 90C510 90 516 155 548 155"/>
+        <path d="M470 230C510 230 516 185 548 185"/>
+        <path d="M750 170C790 170 800 148 836 148"/>
+      </g>
+      <g class="box">
+        <rect class="blank" x="2" y="101" width="192" height="88" rx="6"/>
+        <rect class="gold" x="258" y="36" width="212" height="76" rx="6"/>
+        <rect class="open" x="258" y="192" width="212" height="76" rx="6"/>
+        <rect class="open" x="550" y="132" width="200" height="76" rx="6"/>
+        <rect class="gold" x="838" y="97" width="162" height="76" rx="6"/>
+        <rect class="blank" x="1042" y="97" width="156" height="76" rx="6"/>
+      </g>
+      <g class="t">
+        <text class="sans" x="16" y="131">Profile area</text><text class="n" x="16" y="152">Keywords as query</text><text class="n" x="16" y="172">against 2,810 ads</text>
+        <text class="sans d" x="272" y="68">BM25 ranking</text><text class="s" x="272" y="92">DuckDB full-text search</text>
+        <text class="sans" x="272" y="224">Embedding ranking</text><text class="n" x="272" y="248">Planned: multilingual model</text>
+        <text class="sans" x="564" y="164">Rank fusion</text><text class="n" x="564" y="188">Planned: RRF, k = 60</text>
+        <text class="sans d" x="852" y="129">Hard filters</text><text class="s" x="852" y="153">Country, temp work</text>
+        <text class="sans" x="1056" y="129">Top ads</text><text class="n" x="1056" y="153">Per profile area</text>
+        <text class="n" x="640" y="50" text-anchor="middle">Today</text>
+      </g>
+    </svg>
+    </div>
+    <figcaption>Solid path: runs today. Dashed path: planned. Reciprocal Rank Fusion (RRF) merges two rankings by position, so their scores need not be comparable.</figcaption>
+  </figure>
+
+  <div class="split wide">
+    <figure>
+      <h3 id="et">What BM25 finds for “Data Engineering, Python, SQL, ETL”</h3>
+      <div class="scores" id="scores" role="group" aria-labelledby="et"></div>
+      <figcaption>BM25 scores from the project’s own ranking code on 12 invented ads and the example profile. Titles translated from German.</figcaption>
+    </figure>
+    <div>
+      <h3>Why keywords are not enough</h3>
+      <p>The last ad describes building data pipelines and a warehouse, which is data engineering. It gets no score, because none of the four keywords appears in its text.</p>
+      <p>The data steward ranks above the analytics engineer who writes SQL, just because the word “data” is in the title. Embeddings compare meaning instead of words, and I expect them to fix both cases.</p>
+      <p>To check that, I plan to label a small set of ads and compare both rankings with precision@k and nDCG.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band tint" id="digest">
+  <div class="split mail">
+    <div>
+      <h2>The result is an email I want to open</h2>
+      <p>The digest lists the best ads per profile area and the top three overall. It is in German, like the ads.</p>
+      <ul>
+        <li><b>No repeats:</b> the same text posted for several cities shows up once. The corpus holds 2,674 different texts in 2,810 ads.</li>
+        <li><b>New ads stand out:</b> a badge marks everything first seen since the last email.</li>
+        <li><b>Level at a glance:</b> “Junior” or “Senior” in the title becomes a hint and never a filter.</li>
+      </ul>
+      <p class="status"><span class="tag">In progress</span> Selection, HTML and SMTP sending are built. The daily run is still missing.</p>
+    </div>
+    <figure>
+      <img src="img/digest.png" width="1280" height="1550" loading="lazy" alt="Email digest in German with a top three list and a ranked list for the profile area Technisch. Badges mark new ads and junior or senior roles.">
+      <figcaption>Rendered by the real code from invented ads and companies.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="decisions">
+  <div class="head">
+    <h2>Six problems and how the pipeline handles them</h2>
+  </div>
+  <div class="cards" id="cards"></div>
+</section>
+
+<section class="band cobalt" id="ci">
+  <div class="head">
+    <h2>Every push runs the same checks</h2>
+    <p>Hooks catch small mistakes before a commit exists. GitHub Actions repeats the checks on a clean machine.</p>
+  </div>
+  <figure>
+    <ol class="steps">
+      <li><b>pre-commit</b><span>Ruff, file checks, private key detection</span></li>
+      <li><b>uv sync --locked</b><span>Exact versions from the lock file</span></li>
+      <li><b>ruff</b><span>Lint and format</span></li>
+      <li><b>dbt parse</b><span>Models and references are valid</span></li>
+      <li><b>pytest</b><span>73 tests, no real API calls</span></li>
+      <li class="wip"><b>dbt build</b><span>Planned: models on test data</span></li>
+    </ol>
+    <figcaption>The first step runs locally, the others in GitHub Actions on pushes to main and on pull requests. Actions are pinned to commit hashes and the workflow token can only read the repository.</figcaption>
+  </figure>
+  <p class="links"><a href="https://github.com/moritz-podiebrad/job-radar/blob/main/.github/workflows/ci.yml">Read the workflow</a> <a href="https://github.com/moritz-podiebrad/job-radar/commits/main">Browse the commit history</a></p>
+</section>
+
+<section class="band" id="roadmap">
+  <div class="head">
+    <h2>Five milestones done, the digest is next</h2>
+    <p>I build a complete simple version first and improve the ranking afterwards.</p>
+  </div>
+  <ol class="road" id="road"></ol>
+</section>
+
+</main>
+
+<footer class="band tint">
+  <p>Figures as of 20 December 2026. Job data: Bundesagentur für Arbeit. Ad texts can contain names and phone numbers, so they stay on my PC. This page shows only totals and invented ads.</p>
+  <p><a href="../">All projects</a> <a href="https://github.com/moritz-podiebrad/job-radar">job-radar on GitHub</a> <a href="https://www.linkedin.com/in/moritzpodiebrad">LinkedIn</a></p>
+</footer>
+
+<div id="tip" role="status" hidden></div>
+<script src="page.js"></script>
+</body>
+</html>
